@@ -177,22 +177,15 @@ async def solve_cube(request: SolveRequest):
         # Solve using Kociemba
         solution = kociemba.solve(mapped_str)
         
-        # Expand for ESP32 (as per doc: R2 -> R, R; R' -> R_CCW)
-        expanded_moves = []
-        for move in solution.split():
-            face = move[0]
-            if len(move) == 1:
-                expanded_moves.append(face)
-            elif move[1] == '2':
-                expanded_moves.append(face)
-                expanded_moves.append(face)
-            elif move[1] == "'":
-                expanded_moves.append(f"{face}_CCW")
+        # Format for ESP32: Standard notation is fine (R, R2, R')
+        # But we'll use R_CCW for prime moves to match existing frontend expectations if needed,
+        # or just pass standard notation. Let's use a clean standard-ish format.
+        moves = solution.split()
                 
         return {
             "solution": solution,
-            "moves": expanded_moves,
-            "count": len(expanded_moves)
+            "moves": moves,
+            "count": len(moves)
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Unsolvable state: {str(e)}")
