@@ -192,6 +192,32 @@ async def solve_cube(request: SolveRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Unsolvable state: {str(e)}")
 
+# --- Robot: send the solution over USB serial (no copy-paste) ---------------
+from robot_link import robot, RobotError
+
+
+class RunRequest(BaseModel):
+    moves: List[str]
+
+
+@app.post("/robot/run")
+async def robot_run(request: RunRequest):
+    try:
+        return robot.run(request.moves)
+    except RobotError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.get("/robot/status")
+async def robot_status():
+    return robot.status()
+
+
+@app.post("/robot/stop")
+async def robot_stop():
+    return robot.stop()
+
+
 # Serve the web interface from the same server, so the whole project runs at
 # http://localhost:5000. Mounted last so /detect and /solve still match first.
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"

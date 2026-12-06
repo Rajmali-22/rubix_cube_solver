@@ -282,10 +282,32 @@
                 setTimeout(() => setStatus('COMPUTE_SUCCESSFUL'), 2000);
             };
 
-            const executeOnHardware = () => {
-                setStatus('PASTE_IN_SERIAL_MONITOR');
-                alert("Solution copied! Paste it into your Arduino Serial Monitor (115200 baud) and press Enter.");
-                copyToClipboard();
+            // Send the moves to the robot through the backend (USB serial).
+            // If no robot is reachable, fall back to the old copy-paste route.
+            const executeOnHardware = async () => {
+                try {
+                    const r = await fetch(`${API_BASE}/robot/run`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ moves })
+                    });
+                    if (!r.ok) throw new Error((await r.json()).detail || `HTTP ${r.status}`);
+                    setStatus('ROBOT_RUNNING');
+                    const poll = async () => {
+                        const s = await (await fetch(`${API_BASE}/robot/status`)).json();
+                        if (s.state === 'RUNNING') {
+                            setStatus(`ROBOT_RUNNING ${s.done}/${s.total}`);
+                            setTimeout(poll, 300);
+                        } else {
+                            setStatus(s.result === 'DONE' ? 'ROBOT_DONE' : `ROBOT_ERROR:${s.result}`);
+                        }
+                    };
+                    poll();
+                } catch (err) {
+                    setStatus('PASTE_IN_SERIAL_MONITOR');
+                    alert(`Robot not reachable (${err.message}). Solution copied - paste it into the Arduino Serial Monitor (115200 baud) and press Enter.`);
+                    copyToClipboard();
+                }
             };
 
             // Helper: check if a face has been scanned
