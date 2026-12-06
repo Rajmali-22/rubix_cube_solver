@@ -1,13 +1,4 @@
-#include <WiFi.h>
-#include <WebSocketsServer.h>
-#include <ArduinoJson.h>
 #include <queue>
-
-// --- WIFI CONFIGURATION ---
-const char* ssid = "YOUR_WIFI_SSID";
-const char* password = "YOUR_WIFI_PASSWORD";
-
-WebSocketsServer webSocket = WebSocketsServer(81);
 
 // --- HARDWARE PIN MAPPING ---
 struct Motor {
@@ -85,6 +76,9 @@ void stepMotor(int motorIdx, int steps, bool isCCW) {
  * Supports standard notation (R, R2, R') and legacy (R_CCW).
  */
 void processMove(String move) {
+  move.trim();
+  if (move.length() == 0) return;
+
   char face = move[0];
   int motorIdx = getMotorIdx(face);
   if (motorIdx == -1) return;
@@ -98,40 +92,11 @@ void processMove(String move) {
     isCCW = true;
   }
 
-  stepMotor(motorIdx, stepsPer90 * multiplier, isCCW);
-  delay(50); // Small settle time between moves (reduced from 100ms)
-}
+  Serial.print("Executing: ");
+  Serial.println(move);
 
-void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
-  if (type == WStype_TEXT) {
-    StaticJsonDocument<2048> doc;
-    DeserializationError error = deserializeJson(doc, payload);
-    if (error) return;
-    
-    String msgType = doc["type"];
-    if (msgType == "SOLVE") {
-      JsonArray moves = doc["moves"];
-      
-      // Clear existing queue
-      while(!moveQueue.empty()) moveQueue.pop();
-      
-      for (String m : moves) {
-        moveQueue.push(m);
-      }
-      
-      totalMoves = moveQueue.size();
-      currentMoveIdx = 0;
-      currentState = SOLVING;
-      
-      digitalWrite(ENABLE_PIN, LOW); // Energize motors
-      Serial.println("Starting solve sequence...");
-    } else if (msgType == "ABORT") {
-      while(!moveQueue.empty()) moveQueue.pop();
-      currentState = IDLE;
-      digitalWrite(ENABLE_PIN, HIGH);
-      webSocket.broadcastTXT("{\"type\":\"ABORTED\"}");
-    }
-  }
+  stepMotor(motorIdx, stepsPer90 * multiplier, isCCW);
+  delay(50); // Small settle time between moves
 }
 
 void setup() {
@@ -145,20 +110,48 @@ void setup() {
     pinMode(motors[i].dirPin, OUTPUT);
   }
   
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  
-  Serial.println("\nWiFi connected");
-  webSocket.begin();
-  webSocket.onEvent(webSocketEvent);
+  Serial.println("\n--- RUBIX SOLVER READY ---");
+  Serial.println("Paste your move string (e.g. R U L' D2) and press Enter.");
 }
 
 void loop() {
-  webSocket.loop();
+  // Check for Serial Input
+  if (Serial.available() > 0) {
+    String input = Serial.readStringUntil('\n');
+    input.trim();
+    
+    if (input.length() > 0) {
+      if (input == "ABORT") {
+        while(!moveQueue.empty()) moveQueue.pop();
+        currentState = IDLE;
+        digitalWrite(ENABLE_PIN, HIGH);
+        Serial.println("STOPPED.");
+      } else {
+        // Clear existing queue
+        while(!moveQueue.empty()) moveQueue.pop();
+        
+        // Split space-separated moves
+        int start = 0;
+        int end = input.indexOf(' ');
+        while (end != -1) {
+          moveQueue.push(input.substring(start, end));
+          start = end + 1;
+          end = input.indexOf(' ', start);
+        }
+        moveQueue.push(input.substring(start)); // Push last move
+        
+        totalMoves = moveQueue.size();
+        currentMoveIdx = 0;
+        currentState = SOLVING;
+        
+        digitalWrite(ENABLE_PIN, LOW); // Energize motors
+        Serial.print("Received moves: ");
+        Serial.println(totalMoves);
+      }
+    }
+  }
   
+  // Execute moves if in SOLVING state
   if (currentState == SOLVING) {
     if (!moveQueue.empty()) {
       String move = moveQueue.front();
@@ -167,16 +160,16 @@ void loop() {
       
       processMove(move);
       
-      // Send progress
-      String progress = "{\"type\":\"PROGRESS\",\"current\":" + String(currentMoveIdx) + ",\"total\":" + String(totalMoves) + "}";
-      webSocket.broadcastTXT(progress);
+      Serial.print("Progress: ");
+      Serial.print(currentMoveIdx);
+      Serial.print("/");
+      Serial.println(totalMoves);
     } else {
       // Done!
-      webSocket.broadcastTXT("{\"type\":\"COMPLETE\"}");
       delay(500);
       digitalWrite(ENABLE_PIN, HIGH); // De-energize
       currentState = IDLE;
-      Serial.println("Solve complete.");
+      Serial.println("SOLVE COMPLETE.");
     }
   }
 }

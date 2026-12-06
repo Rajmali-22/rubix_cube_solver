@@ -89,6 +89,10 @@
             { id: 'B', name: 'Back', color: 'B', desc: 'Hold blue center facing camera' }
         ];
 
+        // Served by the backend (http://localhost:5000) -> same-origin calls.
+        // Opened as a plain file -> fall back to the backend's full address.
+        const API_BASE = window.location.protocol.startsWith('http') ? '' : 'http://localhost:5000';
+
         const COLOR_MAP = {
             'W': 0xffffff, 'Y': 0xffd700, 'R': 0xdc2626,
             'O': 0xf97316, 'B': 0x2563eb, 'G': 0x16a34a, 'null': 0x1e293b
@@ -230,7 +234,7 @@
                 const base64Image = canvas.toDataURL('image/jpeg');
                 
                 try {
-                    const response = await fetch('http://localhost:5000/detect', {
+                    const response = await fetch(`${API_BASE}/detect`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ image_base64: base64Image })
@@ -256,7 +260,7 @@
                         fullString += colors.join('');
                     });
 
-                    const response = await fetch('http://localhost:5000/solve', {
+                    const response = await fetch(`${API_BASE}/solve`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ cube_string: fullString })
@@ -271,33 +275,17 @@
                 }
             };
 
+            const copyToClipboard = () => {
+                const moveString = moves.join(' ');
+                navigator.clipboard.writeText(moveString);
+                setStatus('COPIED_TO_CLIPBOARD');
+                setTimeout(() => setStatus('COMPUTE_SUCCESSFUL'), 2000);
+            };
+
             const executeOnHardware = () => {
-                setStatus('WS_INITIALIZING...');
-                const ws = new WebSocket('ws://192.168.1.100:81'); // Change to your ESP32 IP
-                
-                ws.onopen = () => {
-                    setWsConnected(true);
-                    setStatus('HARDWARE_EXECUTING...');
-                    ws.send(JSON.stringify({ type: 'SOLVE', moves: moves }));
-                };
-                
-                ws.onmessage = (msg) => {
-                    const data = JSON.parse(msg.data);
-                    if (data.type === 'PROGRESS') {
-                        setActiveMoveIdx(data.current - 1);
-                        setStatus(`EXECUTING_${data.current}_/${data.total}`);
-                    } else if (data.type === 'COMPLETE') {
-                        setStatus('MISSION_COMPLETE');
-                        setActiveMoveIdx(-1);
-                        ws.close();
-                    }
-                };
-                
-                ws.onclose = () => {
-                    setWsConnected(false);
-                    if (status !== 'MISSION_COMPLETE') setStatus('WS_DISCONNECTED');
-                };
-                ws.onerror = () => setStatus('ERROR:WS_HANDSHAKE_FAILED');
+                setStatus('PASTE_IN_SERIAL_MONITOR');
+                alert("Solution copied! Paste it into your Arduino Serial Monitor (115200 baud) and press Enter.");
+                copyToClipboard();
             };
 
             // Helper: check if a face has been scanned
@@ -397,11 +385,27 @@
 
                                 <div className="glass p-8 rounded-3xl border-slate-700">
                                     <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-6">Instruction Stream</h3>
-                                    <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto custom-scrollbar">
+                                    <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto custom-scrollbar mb-4">
                                         {moves.length > 0 ? moves.map((m, i) => (
                                             <div key={i} className={`move-chip ${i === activeMoveIdx ? 'active' : ''}`}>{m}</div>
                                         )) : <p className="text-slate-600 text-[10px] font-black mono italic uppercase opacity-40">Awaiting Computation...</p>}
                                     </div>
+                                    
+                                    {moves.length > 0 && (
+                                        <div className="mt-4 pt-4 border-t border-slate-800">
+                                            <h4 className="text-[9px] font-bold text-slate-500 uppercase mb-2">Serial Move String</h4>
+                                            <div className="flex gap-2">
+                                                <input 
+                                                    readOnly 
+                                                    value={moves.join(' ')} 
+                                                    className="flex-1 bg-black/40 border border-slate-700 rounded-lg px-3 py-2 text-[11px] mono text-blue-300 outline-none"
+                                                />
+                                                <button onClick={copyToClipboard} className="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-lg text-[10px] font-bold transition-colors">
+                                                    COPY
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         </div>

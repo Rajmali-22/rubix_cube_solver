@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from pathlib import Path
 import cv2
 import numpy as np
 import base64
@@ -190,6 +192,24 @@ async def solve_cube(request: SolveRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Unsolvable state: {str(e)}")
 
+# Serve the web interface from the same server, so the whole project runs at
+# http://localhost:5000. Mounted last so /detect and /solve still match first.
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+
 if __name__ == "__main__":
+    import os
+    import threading
+    import webbrowser
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=5000)
+
+    url = "http://localhost:5000/"
+    print(f"\n  Rubik's Cube Solver is running at {url}")
+    print("  Keep this window open while presenting. Press Ctrl+C to stop.\n")
+
+    # start.bat sets OPEN_BROWSER=1 so the page opens once the server is up
+    if os.environ.get("OPEN_BROWSER") == "1":
+        threading.Timer(2.0, lambda: webbrowser.open(url)).start()
+
+    # 127.0.0.1 = this laptop only (no Windows Firewall prompt mid-presentation)
+    uvicorn.run(app, host="127.0.0.1", port=5000)

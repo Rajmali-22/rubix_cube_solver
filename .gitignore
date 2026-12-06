@@ -4,3 +4,8 @@ read_arch.py
 .env.local
 .env.example
 implementation_plan.md
+# local only
+_backup_before_localhost/
+backend/__pycache__/
+__pycache__/
+.vscode/
